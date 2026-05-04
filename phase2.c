@@ -7,6 +7,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include <sys/wait.h>
+#include <signal.h>
 
 typedef struct {
     int id_raport;
@@ -129,7 +130,33 @@ void adauga_raport(const char* id_district, const char* rol, const char* nume_ut
     write(fd, &raport_nou, sizeof(Raport));//scriem tot in fisier
     close(fd);//inchidem fisierul
     chmod(cale_rapoarte, 0664);//am setat permisiunile 664 dupa ce am creat fisierul
-    logare(id_district, rol, nume_utilizator, "add report");//salvam actiunea in log
+    //logare(id_district, rol, nume_utilizator, "add report");//salvam actiunea in log
+    //aici urmeaza partea pentru phase 2, notificarea monitorului
+    int monitor_fd = open(".monitor_pid", O_RDONLY);
+    int notify_success = 0;
+    if(monitor_fd != -1){
+        char pid_buffer[20];
+        memset(pid_buffer, 0, sizeof(pid_buffer));
+        int bytes_read = read(monitor_fd, pid_buffer, sizeof(pid_buffer) - 1);
+        close(monitor_fd);
+        if(bytes_read > 0){
+            pid_t monitor_pid = atoi(pid_buffer);
+            //trimit semnalul sigusr1, kill returneaza 0 in caz de succes
+            if(kill(monitor_pid, SIGUSR1) == 0){
+                notify_success = 1;
+            }
+        }
+    }
+    //actualizez string ul pentru log in functie de rezultat
+    char actiune_log[256];
+    if(notify_success){
+        snprintf(actiune_log, sizeof(actiune_log), "add report (Monitorul a fost notificat cu succes cu ajutorul SIGUSR1)");
+    }
+    else{
+        snprintf(actiune_log, sizeof(actiune_log), "add report (Eroare: Monitorul NU a putut fi notificat (fisier lipsa sau kill esuat))");
+    }
+    //salvez actiunea adaptata in log
+    logare(id_district, rol, nume_utilizator, actiune_log);
 }
 
 //functie pentru a transforma bitii de permisiune din stat intr un string de 9 caractere
